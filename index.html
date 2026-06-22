@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Timer - Avaliações</title>
+
+<style>
+
+:root{
+    --bg:#111827;
+    --text:#f9fafb;
+    --muted:#9ca3af;
+    --warning:#f59e0b;
+    --danger:#ef4444;
+    --card:#1f2937;
+    --accent:#2563eb;
+}
+
+*{
+    margin:0;
+    padding:0;
+    box-sizing:border-box;
+}
+
+body{
+    background:var(--bg);
+    color:var(--text);
+    font-family:"Segoe UI",system-ui,sans-serif;
+    min-height:100vh;
+}
+
+.hidden{
+    display:none !important;
+}
+
+/* =========================
+   CONFIGURAÇÃO
+========================= */
+
+.setup{
+    min-height:100vh;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    padding:20px;
+}
+
+.setup-card{
+    width:100%;
+    max-width:500px;
+    background:var(--card);
+    border-radius:20px;
+    padding:40px;
+}
+
+.setup-card h1{
+    text-align:center;
+    margin-bottom:30px;
+    font-weight:600;
+}
+
+.form-group{
+    margin-bottom:20px;
+}
+
+label{
+    display:block;
+    margin-bottom:8px;
+}
+
+input{
+    width:100%;
+    padding:14px;
+    border:none;
+    border-radius:10px;
+    font-size:16px;
+}
+
+button{
+    width:100%;
+    border:none;
+    border-radius:10px;
+    padding:14px;
+    cursor:pointer;
+    background:var(--accent);
+    color:white;
+    font-size:16px;
+    font-weight:600;
+}
+
+/* =========================
+   DASHBOARD
+========================= */
+
+.dashboard{
+    min-height:100vh;
+    display:flex;
+    flex-direction:column;
+    justify-content:space-evenly;
+    align-items:center;
+    text-align:center;
+    padding:20px;
+}
+
+.date{
+    color:var(--muted);
+    font-size:1.4rem;
+    text-transform:capitalize;
+}
+
+.current-time{
+    font-size:clamp(7rem,16vw,14rem);
+    font-weight:700;
+    line-height:1;
+    letter-spacing:-2px;
+}
+
+.current-time,
+.remaining{
+    font-family: "Segoe UI", system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+}
+
+.remaining-label{
+    color:var(--muted);
+    font-size:1.5rem;
+}
+
+.remaining{
+    margin-top:10px;
+    font-size:clamp(4rem,9vw,7rem);
+    font-weight:700;
+    line-height:1;
+}
+
+.info{
+    font-size:2rem;
+    color:var(--muted);
+}
+
+.warning{
+    color:var(--warning);
+}
+
+.danger{
+    color:var(--danger);
+}
+
+.finished{
+    color:var(--danger);
+    font-size:clamp(2rem,6vw,5rem);
+}
+
+.help{
+    position:fixed;
+    bottom:10px;
+    right:15px;
+    color:#4b5563;
+    font-size:0.75rem;
+}
+
+</style>
+</head>
+
+<body>
+
+<!-- CONFIGURAÇÃO -->
+
+<div id="setup" class="setup hidden">
+
+    <div class="setup-card">
+
+        <h1>Configurar Avaliação</h1>
+
+        <div class="form-group">
+            <label>Hora de início</label>
+            <input id="startInput" type="time">
+        </div>
+
+        <div class="form-group">
+            <label>Hora de fim</label>
+            <input id="endInput" type="time">
+        </div>
+
+        <button onclick="startTimer()">
+            Iniciar
+        </button>
+
+    </div>
+
+</div>
+
+<!-- DASHBOARD -->
+
+<div id="dashboard" class="dashboard hidden">
+
+    <div id="date" class="date"></div>
+
+    <div id="currentTime" class="current-time">
+        00:00:00
+    </div>
+
+    <div>
+
+        <div class="remaining-label">
+            Tempo restante
+        </div>
+
+        <div id="remaining" class="remaining">
+            00:00:00
+        </div>
+
+    </div>
+
+    <div class="info">
+        <span id="startDisplay"></span>
+        &nbsp;→&nbsp;
+        <span id="endDisplay"></span>
+    </div>
+
+</div>
+
+<div class="help">
+    F = Fullscreen | R = Reconfigurar
+</div>
+
+<script>
+
+let startTime;
+let endTime;
+let clockInterval = null;
+
+/* =========================
+   URL PARAMETERS
+========================= */
+
+function getParams(){
+
+    const params = new URLSearchParams(window.location.search);
+
+    return {
+        inicio: params.get('inicio'),
+        fim: params.get('fim')
+    };
+}
+
+/* =========================
+   UTILITÁRIOS
+========================= */
+
+function createTodayTime(timeString){
+
+    const [h,m] = timeString.split(':').map(Number);
+
+    const d = new Date();
+
+    d.setHours(h);
+    d.setMinutes(m);
+    d.setSeconds(0);
+    d.setMilliseconds(0);
+
+    return d;
+}
+
+function formatDuration(ms){
+
+    if(ms < 0) ms = 0;
+
+    const total = Math.floor(ms / 1000);
+
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+
+    return (
+        String(h).padStart(2,'0') + ':' +
+        String(m).padStart(2,'0') + ':' +
+        String(s).padStart(2,'0')
+    );
+}
+
+/* =========================
+   WAKE LOCK
+========================= */
+
+async function requestWakeLock(){
+
+    try{
+
+        if('wakeLock' in navigator){
+
+            await navigator.wakeLock.request('screen');
+        }
+
+    }catch(error){
+
+        console.log('Wake Lock indisponível', error);
+    }
+}
+
+/* =========================
+   FULLSCREEN
+========================= */
+
+function toggleFullscreen(){
+
+    if(!document.fullscreenElement){
+
+        document.documentElement.requestFullscreen();
+
+    }else{
+
+        document.exitFullscreen();
+    }
+}
+
+/* =========================
+   TIMER
+========================= */
+
+function startTimer(){
+
+    const start = document.getElementById('startInput').value;
+    const end = document.getElementById('endInput').value;
+
+    if(!start || !end){
+
+        alert('Preencha as horas.');
+        return;
+    }
+
+    localStorage.setItem('timer_start', start);
+    localStorage.setItem('timer_end', end);
+
+    initialise(start,end);
+}
+
+function initialise(start,end){
+
+    startTime = createTodayTime(start);
+    endTime = createTodayTime(end);
+
+    document.getElementById('startDisplay').textContent = start;
+    document.getElementById('endDisplay').textContent = end;
+
+    document.getElementById('setup').classList.add('hidden');
+    document.getElementById('dashboard').classList.remove('hidden');
+
+    requestWakeLock();
+
+    try{
+
+        if(!document.fullscreenElement){
+
+            document.documentElement.requestFullscreen();
+        }
+
+    }catch(error){
+
+        console.log(error);
+    }
+
+    if(clockInterval){
+
+        clearInterval(clockInterval);
+    }
+
+    updateClock();
+
+    clockInterval = setInterval(updateClock,1000);
+}
+
+function updateClock(){
+
+    const now = new Date();
+
+    document.getElementById('currentTime').textContent =
+        now.toLocaleTimeString('pt-PT');
+
+    document.getElementById('date').textContent =
+        now.toLocaleDateString(
+            'pt-PT',
+            {
+                weekday:'long',
+                day:'numeric',
+                month:'long',
+                year:'numeric'
+            }
+        );
+
+    const remainingMs = endTime - now;
+
+    const remaining =
+        document.getElementById('remaining');
+
+    remaining.className = 'remaining';
+
+    if(remainingMs <= 0){
+
+        remaining.textContent =
+            '🏁 AVALIAÇÃO TERMINADA';
+
+        remaining.classList.add('finished');
+
+        return;
+    }
+
+    remaining.textContent =
+        formatDuration(remainingMs);
+
+    const mins = remainingMs / 60000;
+
+    if(mins <= 5){
+
+        remaining.classList.add('danger');
+
+    }else if(mins <= 15){
+
+        remaining.classList.add('warning');
+    }
+}
+
+/* =========================
+   RECONFIGURAÇÃO
+========================= */
+
+function resetConfiguration(){
+
+    if(!confirm('Voltar à configuração?')){
+        return;
+    }
+
+    if(clockInterval){
+
+        clearInterval(clockInterval);
+    }
+
+    document.getElementById('dashboard')
+        .classList.add('hidden');
+
+    document.getElementById('setup')
+        .classList.remove('hidden');
+}
+
+/* =========================
+   TECLADO
+========================= */
+
+document.addEventListener('keydown', (event)=>{
+
+    const key = event.key.toLowerCase();
+
+    if(key === 'f'){
+
+        toggleFullscreen();
+    }
+
+    if(key === 'r'){
+
+        resetConfiguration();
+    }
+});
+
+/* =========================
+   ARRANQUE
+========================= */
+
+window.onload = () => {
+
+    const params = getParams();
+
+    if(params.inicio && params.fim){
+
+        initialise(
+            params.inicio,
+            params.fim
+        );
+
+        return;
+    }
+
+    const savedStart =
+        localStorage.getItem('timer_start');
+
+    const savedEnd =
+        localStorage.getItem('timer_end');
+
+    if(savedStart){
+
+        document.getElementById('startInput').value =
+            savedStart;
+    }
+
+    if(savedEnd){
+
+        document.getElementById('endInput').value =
+            savedEnd;
+    }
+
+    document.getElementById('setup')
+        .classList.remove('hidden');
+};
+
+</script>
+
+</body>
+</html>
